@@ -245,9 +245,67 @@ See [ENS](https://docs.ens.domains/dapp-developer-guide).
 
 When any data (e.g. W3C Verifiable Credentials) is associated with ENS DIDs, sharing that data would also impose sharing the onchain data graph (e.g. transaction history, NFTs etc.) of the ETH account that owns the ENS name.
 
-Using personal identifiable information as DID Method specific identifiers (e.g. alice.eth) discloses personal information every time the DID is shared with a counter party. This specification DOES NOT endorse the use of ENS names that correlate directly with real world human beings. 
+Using personal identifiable information as DID Method specific identifiers (e.g. alice.eth) discloses personal information every time the DID is shared with a counter party. This specification DOES NOT endorse the use of ENS names that correlate directly with real world human beings.
 
 > NOTE: The Ethereum community is already using ENS names for individuals (e.g. vitalik.eth).
+
+### Selective Disclosure
+
+Credentials issued to `did:ens` holders SHOULD support selective disclosure to minimize data exposure. This specification RECOMMENDS [SD-JWT](https://datatracker.ietf.org/doc/html/rfc9449) (Selective Disclosure for JWTs) as the credential format for `did:ens` verifiable credentials.
+
+#### Why SD-JWT
+
+SD-JWT enables a credential holder to disclose only specific claims to a verifier, without revealing the entire credential. This is critical for `did:ens` because:
+
+1. **ENS names are public.** The DID itself (e.g. `alice.eth`) may correlate to a real identity. Minimizing what else is disclosed reduces the privacy impact.
+2. **Ethereum transaction history is transparent.** Limiting credential data exposure compensates for the inherent transparency of the underlying chain.
+3. **Cross-chain interoperability.** SD-JWT is chain-agnostic and supported by other DID methods (e.g. `did:sns`, `did:web`), enabling cross-method presentations with consistent privacy guarantees.
+
+#### Disclosure policy TEXT record
+
+A new optional TEXT record is defined:
+
+- `org.w3c.did.disclosurePolicy`
+
+  OPTIONAL. A JSON object declaring the holder's supported credential formats and disclosure capabilities.
+
+```json
+{
+  "credentialFormats": ["vc+sd-jwt", "jwt_vp"],
+  "selectiveDisclosure": true,
+  "supportedAlgorithms": ["ES256K", "EdDSA"]
+}
+```
+
+This enables verifiers to discover — during DID resolution — that a `did:ens` holder supports SD-JWT selective disclosure, and which signing algorithms are accepted. This avoids round-trips during presentation exchange.
+
+#### SD-JWT credential flow
+
+1. **Issuance:** Issuer creates an SD-JWT credential with per-claim salts and hashes. Each claim (e.g. `name`, `dateOfBirth`, `nationality`) is individually disclosable.
+2. **Storage:** The holder stores the full SD-JWT (all disclosures) in their wallet. No credential data is stored on-chain or in ENS TEXT records.
+3. **Presentation:** The holder creates a presentation containing only the required disclosures. For example, proving `nationality == "DE"` without revealing `name` or `dateOfBirth`.
+4. **Verification:** The verifier resolves `did:ens:<name>`, retrieves the holder's public key from the DID Document, and verifies the SD-JWT presentation signature.
+
+> NOTE: The SD-JWT credential itself is never stored on-chain. ENS TEXT records store only the DID Document (keys, services, relationships). Credential storage and exchange happen off-chain via the service endpoints defined in the DID Document (e.g. `CredentialExchange`, `DIDCommMessaging`).
+
+#### Key Binding
+
+SD-JWT supports [Key Binding](https://datatracker.ietf.org/doc/html/rfc9449#section-4.3) — the holder proves possession of the key bound to the credential at presentation time. For `did:ens`, the key binding SHOULD reference a verification method in the DID Document:
+
+- If the holder uses the default secp256k1 key: key binding uses `ES256K` algorithm.
+- If the holder has added an Ed25519 key (see [Supported Verification Method Types](#supported-verification-method-types)): key binding uses `EdDSA` algorithm.
+
+Key binding prevents credential replay — a stolen SD-JWT cannot be presented by an attacker who does not control the holder's private key.
+
+### Correlation Mitigation
+
+To reduce cross-verifier correlation when using `did:ens`, holders SHOULD consider:
+
+1. **Pairwise subdomains.** Create a unique ENS subdomain per verifier relationship (e.g. `<hash>.alice.eth`). Each subdomain is a separate DID with its own verification methods, preventing verifiers from correlating the holder across contexts. See [Pairwise DIDs via ENS Subdomains](#pairwise-dids-via-ens-subdomains) (PR #7).
+2. **Minimal disclosure.** Always use SD-JWT selective disclosure to reveal only the claims required by the verifier's presentation definition.
+3. **Separate wallets.** Use distinct Ethereum accounts for different contexts. Each account can own separate ENS names, creating unlinkable identities.
+
+> :warning: **Limitation:** If a holder uses the same `alice.eth` DID across multiple verifiers, those verifiers can correlate the holder by DID alone. Pairwise subdomains are the primary mitigation. Unlike DID methods that generate random identifiers (e.g. `did:key`, `did:peer`), ENS names are inherently human-readable and correlatable — selective disclosure mitigates what is shared *about* the holder, but not the DID itself.
 
 ## Security Considerations
 
