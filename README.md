@@ -81,9 +81,21 @@ The following named TEXT records are defined:
 
 ### CREATE
 
-See [ENS](https://docs.ens.domains/dapp-developer-guide) on how to register ENS names.
+Creating a `did:ens` identifier requires registering an ENS name on Ethereum. The DID is implicitly created once the ENS name exists — no additional DID-specific registration step is needed.
 
-> :warning: Issue [#4](https://github.com/veramolabs/did-ens-spec/issues/4): provide more details on ENS registration.
+**Steps:**
+
+1. **Choose an ENS name.** The name MUST pass [UTS-46 normalization](https://unicode.org/reports/tr46/). Names ending in `.eth` are managed by the ENS registrar contract.
+2. **Register the name.** Interact with the [ENS Registrar Controller](https://docs.ens.domains/dapp-developer-guide/registering-names) (`ETHRegistrarController`):
+   - Call `commit(secret)` to submit a commitment hash (front-running protection).
+   - Wait at least 1 minute (commitment reveal period).
+   - Call `register(name, owner, duration, secret)` with the registration fee.
+3. **Set a resolver.** Call `setResolver(node, resolverAddress)` on the ENS Registry. The [Public Resolver](https://docs.ens.domains/contract-api-reference/publicresolver) supports TEXT records needed for DID capabilities.
+4. **(Optional) Configure DID capabilities.** Set TEXT records for verification methods and services (see [TEXT record definitions](#crud-operations) above).
+
+Once registered, the DID `did:ens:<name>` is resolvable. The DID Document will contain at minimum the default verification method (ENS owner's Ethereum account) and the default `Web3PublicProfile` service.
+
+> **Subdomain DIDs:** A domain owner can create subdomain DIDs (e.g., `did:ens:pay.some.eth`) by calling `setSubnodeRecord(node, label, owner, resolver, ttl)` on the ENS Registry. No additional registration fee is required for subdomains.
 
 ### READ
 
@@ -229,15 +241,52 @@ The following TEXT records have to be set:
 
 ### UPDATE
 
-See [ENS](https://docs.ens.domains/dapp-developer-guide) on how to add TEXT records.
+Updating a `did:ens` DID Document is done by modifying TEXT records on the ENS name's resolver. Only the ENS name owner (or an authorized operator) can set TEXT records.
 
-> :warning: Issue [#4](https://github.com/veramolabs/did-ens-spec/issues/4): provide more details on ENS TEXT records.
+**Adding or updating a verification method:**
 
-### DELETE
+1. Construct a JSON array of [verification methods](https://www.w3.org/TR/did-core/#verification-methods) per the W3C DID Core specification.
+2. Call `setText(node, "org.w3c.did.verificationMethod", jsonString)` on the ENS Public Resolver.
+3. The DID Document will include both the default owner-derived verification method and any custom methods from this TEXT record.
 
-See [ENS](https://docs.ens.domains/dapp-developer-guide) on how to delete ENS names or end the lease.
+**Adding or updating services:**
 
-> :warning: Issue [#4](https://github.com/veramolabs/did-ens-spec/issues/4): provide more details on how the lease ends or ownership is transferred.
+1. Construct a JSON array of [services](https://www.w3.org/TR/did-core/#services) per the W3C DID Core specification.
+2. Call `setText(node, "org.w3c.did.service", jsonString)` on the ENS Public Resolver.
+
+**Adding or updating verification relationships:**
+
+1. Construct a JSON map of [verification relationships](https://www.w3.org/TR/did-core/#verification-relationships) to arrays of verification method identifiers.
+2. Call `setText(node, "org.w3c.did.verificationRelationship", jsonString)` on the ENS Public Resolver.
+
+**Key rotation:**
+
+To rotate keys, update the `org.w3c.did.verificationMethod` TEXT record with the new key material and remove the old key. The default verification method (derived from the ENS owner account) cannot be rotated via TEXT records — it changes only when ENS ownership is transferred.
+
+> NOTE: TEXT record updates are Ethereum transactions and require gas fees. Each `setText` call modifies one record atomically, but updating multiple records (e.g., verification methods + relationships) requires multiple transactions. There is no batch operation, so a brief inconsistency window exists between transactions.
+
+**Transferring ownership:**
+
+Transferring the ENS name to a new Ethereum address via `setOwner(node, newOwner)` or `safeTransferFrom(from, to, tokenId)` changes the default verification method in the DID Document. This is equivalent to a full key rotation of the primary authentication key. All previously issued credentials or signatures bound to the old owner's key remain valid but will no longer be associated with the current DID Document.
+
+> :warning: Verifiers MUST check that the verification method used to sign a credential is still present in the current DID Document at the time of verification.
+
+### DELETE (Deactivate)
+
+A `did:ens` DID is deactivated when the underlying ENS name ceases to resolve. This can happen in several ways:
+
+**Explicit removal:**
+- The owner calls `setResolver(node, 0x0)` to remove the resolver, making the DID unresolvable.
+- Alternatively, the owner clears all DID-related TEXT records, leaving only the default verification method.
+
+**Lease expiry:**
+- `.eth` second-level names (e.g., `some.eth`) require annual renewal fees. If the owner does not renew, the name enters a 90-day grace period, then becomes available for re-registration.
+- After expiry, the DID `did:ens:some.eth` may resolve to a completely different identity if re-registered by another party.
+
+**Subdomain removal:**
+- A parent domain owner can remove a subdomain by calling `setSubnodeRecord(node, label, 0x0, 0x0, 0)`, deactivating the subdomain DID.
+
+> :warning: **Lease expiry is a significant security concern.** Unlike most DID methods where deactivation is an explicit controller action, `did:ens` identifiers can become invalid (and potentially reassigned) through inaction. Verifiers SHOULD check the ENS name's expiry date and treat near-expiry DIDs with caution. Credential issuers SHOULD consider the ENS lease duration when setting credential expiry dates.
 
 ## Privacy Considerations
 
