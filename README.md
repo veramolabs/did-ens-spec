@@ -74,10 +74,53 @@ The following named TEXT records are defined:
   >NOTE: the owner of the ENS name will be automatically propagated as a verification method during DID resolution.
 
 - `org.w3c.did.verificationRelationship`
-  
+
   OPTIONAL. A map of [verification relationship](https://www.w3.org/TR/did-core/#verification-relationships) as per W3C DID Core specification to a set of verification relationship identifiers (`id` property).
-  
+
   >NOTE: the verification method that relates to the owner of the ENS name can be used for all verification relationships.
+
+### Supported Verification Method Types
+
+The default verification method uses `EcdsaSecp256k1RecoveryMethod2020` (derived from the ENS owner's Ethereum account). Custom verification methods added via the `org.w3c.did.verificationMethod` TEXT record MAY use any type supported by the [DID Specification Registries](https://www.w3.org/TR/did-spec-registries/#verification-method-types).
+
+The following types are RECOMMENDED for interoperability:
+
+| Type | Key Curve | Use Case | Spec Reference |
+|---|---|---|---|
+| `EcdsaSecp256k1RecoveryMethod2020` | secp256k1 | Default (Ethereum-native), authentication | [W3C DID Registries](https://www.w3.org/TR/did-spec-registries/) |
+| `EcdsaSecp256k1VerificationKey2019` | secp256k1 | Signing, assertion | [W3C DID Registries](https://www.w3.org/TR/did-spec-registries/) |
+| `Ed25519VerificationKey2020` | Ed25519 | Signing, authentication (Solana/DIDComm compatible) | [Ed25519 Signature 2020](https://www.w3.org/community/reports/credentials/CG-FINAL-di-eddsa-2020-20220724/) |
+| `X25519KeyAgreementKey2020` | X25519 | Key agreement, encrypted messaging | [X25519 2020](https://www.w3.org/community/reports/credentials/CG-FINAL-di-eddsa-2020-20220724/) |
+| `JsonWebKey2020` | Any (via JWK) | Multi-algorithm support | [JSON Web Signature 2020](https://www.w3.org/community/reports/credentials/CG-FINAL-lds-jws2020-20220721/) |
+| `Multikey` | Any (via multicodec) | Compact multi-algorithm support | [VC Data Integrity](https://www.w3.org/TR/vc-data-integrity/) |
+
+> NOTE: `Ed25519VerificationKey2020` and `JsonWebKey2020` are particularly important for cross-chain interoperability. DID methods on non-Ethereum chains (e.g. `did:sns` on Solana, `did:key`) primarily use Ed25519. Adding an Ed25519 key to a `did:ens` DID Document enables cross-chain VP verification without requiring the verifier to support secp256k1.
+
+#### Example: Adding an Ed25519 key for cross-chain compatibility
+
+The following `org.w3c.did.verificationMethod` TEXT record adds an Ed25519 key alongside the default secp256k1 owner key:
+
+```json
+[
+  {
+    "id": "#key-ed25519-1",
+    "type": "Ed25519VerificationKey2020",
+    "controller": "did:ens:mainnet:some.eth",
+    "publicKeyMultibase": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+  }
+]
+```
+
+To use this key for `authentication` and `assertionMethod`, set the `org.w3c.did.verificationRelationship` TEXT record:
+
+```json
+{
+  "authentication": ["#key-ed25519-1"],
+  "assertionMethod": ["#key-ed25519-1"]
+}
+```
+
+This enables a `did:ens` holder to sign verifiable presentations with Ed25519, which can be verified by any DID method ecosystem that supports Ed25519 (including `did:sns`, `did:key`, `did:web`, `did:peer`).
 
 ### CREATE
 
