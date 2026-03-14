@@ -227,6 +227,60 @@ The following TEXT records have to be set:
 
 > :warning: Issue [#3](https://github.com/veramolabs/did-ens-spec/issues/3): More details on TEXT records and more examples for other service endpoints and authentication relationships.
 
+#### Standard Service Endpoint Types
+
+Beyond the default `Web3PublicProfile`, the following service types are RECOMMENDED for interoperability with other DID methods and verifiable credential ecosystems:
+
+| Service Type | Purpose | Spec Reference |
+|---|---|---|
+| `DIDCommMessaging` | Encrypted peer-to-peer messaging | [DIDComm v2](https://identity.foundation/didcomm-messaging/spec/v2.1/) |
+| `CredentialExchange` | Verifiable Presentation request/response | [Presentation Exchange 2.0](https://identity.foundation/presentation-exchange/) |
+| `LinkedDomains` | Domain verification / well-known DID config | [Well Known DID Configuration](https://identity.foundation/.well-known/resources/did-configuration/) |
+| `CredentialRegistry` | Credential status and revocation checks | [W3C VC Status List](https://www.w3.org/TR/vc-status-list/) |
+
+#### Example (with DIDComm and LinkedDomains)
+
+The following `org.w3c.did.service` TEXT record adds encrypted messaging and domain verification:
+
+```json
+[
+  {
+    "id": "#didcomm-1",
+    "type": "DIDCommMessaging",
+    "serviceEndpoint": {
+      "uri": "https://example.com/didcomm",
+      "accept": ["didcomm/v2"],
+      "routingKeys": []
+    }
+  },
+  {
+    "id": "#linked-domain",
+    "type": "LinkedDomains",
+    "serviceEndpoint": "https://example.com/.well-known/did-configuration.json"
+  }
+]
+```
+
+This would produce a DID Document with three services: the default `Web3PublicProfile` (auto-generated) plus the two custom services above.
+
+> NOTE: Service `id` values use relative DID URIs (e.g. `#didcomm-1`). The resolver expands these to full URIs during resolution (e.g. `did:ens:mainnet:some.eth#didcomm-1`).
+
+#### Example (with CredentialExchange for Verifiable Presentations)
+
+For a `did:ens` identity that accepts verifiable presentation requests:
+
+```json
+[
+  {
+    "id": "#credential-exchange",
+    "type": "CredentialExchange",
+    "serviceEndpoint": "https://example.com/presentations/request"
+  }
+]
+```
+
+This enables other DID methods (e.g. `did:sns`, `did:web`, `did:key`) to discover where to send VP requests to a `did:ens` holder, enabling cross-chain and cross-method credential exchange.
+
 ### UPDATE
 
 See [ENS](https://docs.ens.domains/dapp-developer-guide) on how to add TEXT records.
