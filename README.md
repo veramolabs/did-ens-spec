@@ -249,6 +249,66 @@ Using personal identifiable information as DID Method specific identifiers (e.g.
 
 > NOTE: The Ethereum community is already using ENS names for individuals (e.g. vitalik.eth).
 
+## Cross-Chain Interoperability
+
+DID methods anchored to name services (e.g. `did:ens` on Ethereum, `did:sns` on Solana, `did:web` on DNS) share a common pattern: **human-readable name → DID Document**. This section defines how `did:ens` identities can link to identities on other chains.
+
+### `alsoKnownAs` linking
+
+[DID Core §3.1](https://www.w3.org/TR/did-core/#also-known-as) defines the `alsoKnownAs` property for asserting that two DIDs refer to the same subject. A `did:ens` holder who also controls an identity on another chain can declare this via a new TEXT record:
+
+- `org.w3c.did.alsoKnownAs`
+
+  OPTIONAL. A JSON array of DID URIs that the ENS name owner asserts refer to the same subject.
+
+#### Example: Linking did:ens to did:sns
+
+An owner of both `alice.eth` (Ethereum) and `alice.sol` (Solana) sets the following TEXT record:
+
+```json
+["did:sns:alice.sol"]
+```
+
+The resolved DID Document would include:
+
+```json
+{
+  "id": "did:ens:mainnet:alice.eth",
+  "alsoKnownAs": ["did:sns:alice.sol"],
+  "verificationMethod": [...]
+}
+```
+
+### Bidirectional verification
+
+An `alsoKnownAs` claim is a unilateral assertion. To establish a **verified** cross-chain link, both sides MUST reference each other:
+
+1. `did:ens:alice.eth` declares `alsoKnownAs: ["did:sns:alice.sol"]`
+2. `did:sns:alice.sol` declares `alsoKnownAs: ["did:ens:alice.eth"]`
+
+A verifier resolves both DID Documents and confirms the bidirectional reference. If only one side declares the link, the claim SHOULD be treated as unverified.
+
+### Cross-chain resolution algorithm
+
+A cross-chain-aware resolver MAY implement the following algorithm:
+
+1. Resolve the primary DID (e.g. `did:ens:alice.eth`) and extract `alsoKnownAs` entries.
+2. For each `alsoKnownAs` DID, resolve the linked DID Document.
+3. Verify that the linked DID Document's `alsoKnownAs` contains the primary DID (bidirectional check).
+4. Optionally, verify that at least one verification method in the linked DID Document shares a key with the primary DID Document (cryptographic binding).
+
+> NOTE: Step 4 (shared key verification) provides stronger assurance than bidirectional linking alone, but requires both DID methods to support a common key type (see [Supported Verification Method Types](#supported-verification-method-types) discussion in #14).
+
+### Cross-chain credential verification
+
+When a verifier receives a Verifiable Presentation from `did:ens:alice.eth` but needs to verify a credential issued to `did:sns:alice.sol`:
+
+1. Resolve `did:ens:alice.eth` and confirm `alsoKnownAs` includes `did:sns:alice.sol`.
+2. Resolve `did:sns:alice.sol` and confirm bidirectional link.
+3. The credential issued to `did:sns:alice.sol` is now attributable to the same subject as `did:ens:alice.eth`.
+
+This pattern enables credentials issued on one chain to be presented via an identity on another chain, without re-issuance.
+
 ## Security Considerations
 
 See [ENS](https://docs.ens.domains/dapp-developer-guide).
@@ -256,3 +316,9 @@ See [ENS](https://docs.ens.domains/dapp-developer-guide).
 ENS names are non-fungible and transferrable. When the owner of the ENS name changes, the authorative keys will also change. This needs to be considered when used in conjunction with verifiable data where the DID is embedded, e.g., W3C Verifiable Credentials.
 
 > :warning: Issue [#1](https://github.com/veramolabs/did-ens-spec/issues/1): potentially addresses the above issue.
+
+### Cross-chain link security
+
+- **Ownership transfer invalidates links.** If `alice.eth` is transferred to a new owner, the `alsoKnownAs` link to `did:sns:alice.sol` becomes invalid (different controller). Verifiers MUST re-verify bidirectional links at presentation time, not just at credential issuance time.
+- **Lease expiry.** If `alice.eth` expires and is re-registered by a different party, they could set `alsoKnownAs` pointing to any DID. The bidirectional check prevents impersonation (the `did:sns` side would not reference the new `did:ens` owner).
+- **TEXT record tampering.** Only the ENS name owner can set TEXT records. However, if an Ethereum account is compromised, the attacker could modify `alsoKnownAs` links. Multi-sig ENS ownership mitigates this risk.
