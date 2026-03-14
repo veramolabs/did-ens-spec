@@ -256,3 +256,104 @@ See [ENS](https://docs.ens.domains/dapp-developer-guide).
 ENS names are non-fungible and transferrable. When the owner of the ENS name changes, the authorative keys will also change. This needs to be considered when used in conjunction with verifiable data where the DID is embedded, e.g., W3C Verifiable Credentials.
 
 > :warning: Issue [#1](https://github.com/veramolabs/did-ens-spec/issues/1): potentially addresses the above issue.
+
+### Multi-Signature Controller Support
+
+ENS names can be owned by smart contract accounts, including multi-signature wallets. This specification RECOMMENDS [Safe](https://safe.global/) (formerly Gnosis Safe) for multi-sig ENS ownership, enabling threshold-based control over `did:ens` identifiers.
+
+#### Why multi-sig matters for DIDs
+
+A single Ethereum private key controlling an ENS name (and therefore the DID) is a single point of failure. If the key is compromised, the attacker can:
+- Rotate all verification methods
+- Modify service endpoints
+- Transfer the ENS name (and DID) to themselves
+- Set malicious `alsoKnownAs` cross-chain links
+
+Multi-sig mitigates this by requiring M-of-N signers to approve any ENS operation.
+
+#### Setup
+
+1. **Deploy a Safe** with the desired signer set and threshold (e.g. 2-of-3).
+2. **Transfer ENS ownership** to the Safe address via `setOwner(node, safeAddress)` on the ENS Registry.
+3. The Safe address becomes the ENS name owner. All subsequent operations (TEXT record updates, subdomain creation, ownership transfer) require threshold approval.
+
+#### Impact on the DID Document
+
+When the ENS name owner is a Safe (smart contract), the default verification method changes:
+
+```json
+{
+  "id": "did:ens:mainnet:org.eth#<sha256-of-safeBlockchainAccountId>",
+  "type": "EcdsaSecp256k1RecoveryMethod2020",
+  "controller": "did:ens:mainnet:org.eth",
+  "blockchainAccountId": "eip155:1:<safe-address>"
+}
+```
+
+> NOTE: The default verification method references the Safe contract address, not individual signer keys. The Safe contract itself cannot produce signatures in the traditional sense — it validates that enough signers have approved a transaction. For DID authentication purposes, holders SHOULD add individual signer keys as custom verification methods via the `org.w3c.did.verificationMethod` TEXT record.
+
+#### Recommended configuration for organizational DIDs
+
+| Use Case | Threshold | Signers | Rationale |
+|---|---|---|---|
+| Small team / startup | 2-of-3 | Co-founders | Survives one key loss |
+| Enterprise / DAO | 3-of-5 | Board members or key holders | Distributed control, quorum-based |
+| High-security (regulated) | 4-of-7 | Distributed custodians + hardware wallets | Compliance-grade key management |
+
+#### DID Document with multi-sig controller and individual signer keys
+
+```json
+{
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/ens/v1"
+  ],
+  "id": "did:ens:org.eth",
+  "canonicalId": "did:ens:mainnet:org.eth",
+  "controller": "did:ens:mainnet:org.eth",
+  "verificationMethod": [
+    {
+      "id": "did:ens:mainnet:org.eth#safe-owner",
+      "type": "EcdsaSecp256k1RecoveryMethod2020",
+      "controller": "did:ens:mainnet:org.eth",
+      "blockchainAccountId": "eip155:1:0xSafeContractAddress"
+    },
+    {
+      "id": "did:ens:mainnet:org.eth#signer-alice",
+      "type": "EcdsaSecp256k1VerificationKey2019",
+      "controller": "did:ens:mainnet:org.eth",
+      "publicKeyHex": "04a1b2c3..."
+    },
+    {
+      "id": "did:ens:mainnet:org.eth#signer-bob",
+      "type": "EcdsaSecp256k1VerificationKey2019",
+      "controller": "did:ens:mainnet:org.eth",
+      "publicKeyHex": "04d4e5f6..."
+    }
+  ],
+  "authentication": [
+    "did:ens:mainnet:org.eth#signer-alice",
+    "did:ens:mainnet:org.eth#signer-bob"
+  ],
+  "capabilityInvocation": [
+    "did:ens:mainnet:org.eth#safe-owner"
+  ]
+}
+```
+
+In this example:
+- `#safe-owner` represents the multi-sig contract — used for `capabilityInvocation` (DID Document changes require threshold approval).
+- `#signer-alice` and `#signer-bob` are individual keys — used for `authentication` (individual signers can authenticate on behalf of the organization).
+- The separation ensures that routine authentication doesn't require multi-sig approval, while DID Document modifications do.
+
+#### Delegation via controller property
+
+For organizational structures where sub-entities need their own DIDs but are controlled by a parent:
+
+```
+did:ens:org.eth                    → controlled by Safe (2-of-3)
+did:ens:finance.org.eth            → controller: did:ens:mainnet:org.eth
+did:ens:engineering.org.eth        → controller: did:ens:mainnet:org.eth
+```
+
+Subdomain DIDs set `"controller": "did:ens:mainnet:org.eth"` in their DID Document. The parent Safe controls all subdomain operations. This maps to organizational hierarchies where department DIDs are governed by a central authority.
