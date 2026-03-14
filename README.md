@@ -249,6 +249,71 @@ Using personal identifiable information as DID Method specific identifiers (e.g.
 
 > NOTE: The Ethereum community is already using ENS names for individuals (e.g. vitalik.eth).
 
+### Pairwise DIDs via ENS Subdomains
+
+ENS supports unlimited subdomains at no additional registration cost. This can be leveraged to create **pairwise DIDs** — unique identifiers per verifier relationship — preventing cross-verifier correlation.
+
+#### How it works
+
+A holder who owns `alice.eth` creates a subdomain per relationship:
+
+1. **Generate a relationship identifier.** Compute `hash = SHA-256(verifierDID + holderSecret)` and take the first 16 hex characters.
+2. **Create the subdomain.** Call `setSubnodeRecord(namehash("alice.eth"), hash, ownerAddress, resolverAddress, 0)` on the ENS Registry.
+3. **Configure the subdomain DID.** Set TEXT records on the subdomain with relationship-specific verification methods.
+
+This produces pairwise DIDs like:
+
+```
+did:ens:a3f8c91b2d4e7f06.alice.eth  → for Verifier A
+did:ens:7c1e0f5a9b3d2c84.alice.eth  → for Verifier B
+```
+
+Each subdomain DID has its own DID Document with independent keys and services. Verifier A cannot correlate the holder with Verifier B because the subdomain names are derived from a holder secret.
+
+#### DID Document for a pairwise subdomain
+
+```json
+{
+  "@context": [
+    "https://www.w3.org/ns/did/v1",
+    "https://w3id.org/ens/v1"
+  ],
+  "id": "did:ens:a3f8c91b2d4e7f06.alice.eth",
+  "canonicalId": "did:ens:mainnet:a3f8c91b2d4e7f06.alice.eth",
+  "controller": "did:ens:mainnet:alice.eth",
+  "verificationMethod": [{
+    "id": "did:ens:mainnet:a3f8c91b2d4e7f06.alice.eth#key-1",
+    "type": "Ed25519VerificationKey2020",
+    "controller": "did:ens:mainnet:a3f8c91b2d4e7f06.alice.eth",
+    "publicKeyMultibase": "z6Mkf5rGMoatrSj1f4CyvuHBeXJELe9RPdzo2PKGNCKVtZxP"
+  }],
+  "authentication": [
+    "did:ens:mainnet:a3f8c91b2d4e7f06.alice.eth#key-1"
+  ],
+  "assertionMethod": [
+    "did:ens:mainnet:a3f8c91b2d4e7f06.alice.eth#key-1"
+  ]
+}
+```
+
+Note the `controller` property points to the parent DID (`alice.eth`), establishing a verifiable chain of control without exposing the pairwise relationship to other verifiers.
+
+#### Trade-offs
+
+| Benefit | Cost |
+|---|---|
+| Unlinkable identifiers per verifier | Gas cost per subdomain creation (~$1-5) |
+| Independent key rotation per relationship | More keys to manage |
+| Selective revocation (revoke one relationship without affecting others) | Subdomain management complexity |
+| Compatible with SD-JWT (pairwise DID + selective disclosure = strong privacy) | Holder must track which subdomain maps to which verifier |
+
+#### When to use pairwise DIDs
+
+- **RECOMMENDED** for credential presentations to third-party verifiers (e.g. KYC checks, age verification, employment proof).
+- **NOT NEEDED** for relationships where the holder's ENS identity is already public (e.g. DAO governance, on-chain reputation).
+
+> NOTE: Pairwise subdomains inherit the parent domain's lease. If `alice.eth` expires, all pairwise subdomain DIDs also become unresolvable.
+
 ## Security Considerations
 
 See [ENS](https://docs.ens.domains/dapp-developer-guide).
