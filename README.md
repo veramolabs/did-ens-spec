@@ -239,6 +239,35 @@ See [ENS](https://docs.ens.domains/dapp-developer-guide) on how to delete ENS na
 
 > :warning: Issue [#4](https://github.com/veramolabs/did-ens-spec/issues/4): provide more details on how the lease ends or ownership is transferred.
 
+## Key Rotation
+
+Key rotation for `did:ens` operates at two levels: **custom keys** (managed via TEXT records) and the **default owner key** (managed via ENS ownership).
+
+### Rotating custom verification methods
+
+To rotate a custom key added via the `org.w3c.did.verificationMethod` TEXT record:
+
+1. **Generate a new key pair** and construct the new verification method JSON.
+2. **Update the TEXT record** by calling `setText(node, "org.w3c.did.verificationMethod", newJsonString)` on the ENS Public Resolver. The new JSON array MUST include all active keys — this is a full replacement, not a patch.
+3. **Update verification relationships** if the rotated key was referenced in `org.w3c.did.verificationRelationship`. Call `setText` with the updated relationship map.
+4. **Notify relying parties.** Credentials signed with the old key remain valid if the verifier checks the DID Document at issuance time. However, real-time verification against the current DID Document will no longer find the old key.
+
+> NOTE: Steps 2 and 3 require separate Ethereum transactions. During the window between transactions, the DID Document may reference a verification method that no longer exists in the relationships, or vice versa. Implementers SHOULD perform both updates in rapid succession.
+
+### Rotating the default owner key
+
+The default verification method is derived from the ENS name owner's Ethereum address. To rotate it:
+
+1. **Transfer ENS ownership** to a new Ethereum account via `setOwner(node, newOwner)` on the ENS Registry, or `safeTransferFrom` on the ENS BaseRegistrar (for `.eth` second-level names).
+2. The DID Document's default verification method **automatically changes** to reflect the new owner's `blockchainAccountId`.
+3. All verification relationships referencing the default key (`authentication`, `assertionMethod`, `capabilityInvocation`, `capabilityDelegation`) update accordingly.
+
+> :warning: **Ownership transfer is irreversible** (unless the new owner transfers back). This is the DID equivalent of a full primary key rotation. All previously issued credentials or signatures bound to the old owner's key will fail verification against the updated DID Document.
+
+### Pre-rotation (future consideration)
+
+The current specification does not support pre-rotation (publishing a commitment to the next key before rotation). This is a known limitation. A future version could define a `org.w3c.did.nextKeyCommitment` TEXT record containing a hash of the next public key, enabling verifiers to detect unauthorized ownership transfers.
+
 ## Privacy Considerations
 
 See [ENS](https://docs.ens.domains/dapp-developer-guide).
